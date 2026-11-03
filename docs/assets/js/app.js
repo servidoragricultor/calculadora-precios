@@ -578,6 +578,7 @@
 
     function applyAutomaticBulkCurve() {
       const unitPrice = Number(appState.currentPVP) || 0;
+      const unitCost = Number(appState.currentTotalCost) || 0;
       const fullQty = parseFloat(document.getElementById('asstFullQty')?.value) || 0;
       const fullPrice = parseFloat(document.getElementById('asstFullPrice')?.value) || 0;
       const smallQtyInput = document.getElementById('asstSmallPresentationQty')?.value;
@@ -591,15 +592,19 @@
       if (!hasValidSmallPackage) restoreTier1AfterSmallPresentation();
 
       if (unitPrice <= 0) {
-        setPresentationCurveStatus('Ingresa el costo base para obtener el precio unitario y calcular las escalas.');
+        setPresentationCurveStatus('Ingresa un costo base válido para obtener el Precio 1 y calcular las escalas.');
         return;
       }
       if (fullQty <= 0 || fullPrice <= 0) {
         setPresentationCurveStatus('Completa la cantidad y el precio de venta del envase completo.');
         return;
       }
+      if (unitPrice <= unitCost) {
+        setPresentationCurveStatus('El Precio 1 debe ser mayor que el costo por gramo o mililitro.', 'error');
+        return;
+      }
       if (hasSmallQty !== hasSmallPrice) {
-        setPresentationCurveStatus('Completa cantidad y precio del envase pequeño para calcular Precio 1 y ajustar la escala pequeña.', 'info');
+        setPresentationCurveStatus('Completa cantidad y precio de la presentación pequeña, o deja ambos campos vacíos.', 'info');
         return;
       }
 
@@ -608,59 +613,73 @@
         return;
       }
 
-      const q2 = smallQty || Math.round(fullQty * 0.5);
-      const q3 = smallQty > 0
-        ? Math.max(Math.round(fullQty * 0.7), Math.round((smallQty + fullQty) / 2))
-        : Math.round(fullQty * 0.7);
-      document.getElementById('asstBasePrice').value = unitPrice.toFixed(2);
-      document.getElementById('asstQty2').value = q2;
-      document.getElementById('asstQty3').value = q3;
-      document.getElementById('asstQty4').value = fullQty;
+      const closedCost = unitCost * fullQty;
+      const closedProfit = fullPrice - closedCost;
+      if (closedProfit <= 0) {
+        setPresentationCurveStatus('El precio del envase completo debe ser mayor que su costo total para que exista utilidad que conservar.', 'error');
+        return;
+      }
 
-      if (!suggestBulkPrices()) return;
+      const q0 = closedProfit / (unitPrice - unitCost);
+      const qCap = fullPrice / unitPrice;
+      const range = qCap - q0;
+      if (!Number.isFinite(q0) || !Number.isFinite(qCap) || range <= 0) {
+        const minimumUnitPrice = fullPrice / fullQty;
+        setPresentationCurveStatus(`El margen actual no deja espacio para descuentos. Sube el margen para que P1 supere $${minimumUnitPrice.toFixed(3)} por gramo/ml.`, 'error');
+        return;
+      }
+
+      const quantities = [0.25, 0.5, 0.75].map(fraction => Math.max(1, Math.round(q0 + fraction * range)));
+      if (quantities.some((qty, index) => index > 0 && qty <= quantities[index - 1])) {
+        setPresentationCurveStatus('El tramo disponible es demasiado pequeño para crear tres cantidades distintas. Revisa los datos del envase.', 'error');
+        return;
+      }
+      document.getElementById('asstBasePrice').value = unitPrice.toFixed(2);
+      quantities.forEach((qty, index) => {
+        document.getElementById(`asstQty${index + 2}`).value = qty;
+        const targetPrice = Math.ceil((unitCost + closedProfit / qty) * 100 - 1e-9) / 100;
+        document.getElementById(`asstTotal${index + 2}`).value = (targetPrice * qty).toFixed(4);
+      });
+
       automaticBulkCurveApplying = true;
       try {
         if (!applyBulkStrategy(true)) return;
       } finally {
         automaticBulkCurveApplying = false;
       }
-      setPresentationCurveStatus('Curva calculada y aplicada automáticamente a las escalas.', 'success');
+      setPresentationCurveStatus(`Curva calculada automáticamente. Utilidad del envase: ${fmt$(closedProfit)}; cantidades P2–P4 basadas en 25%, 50% y 75% del tramo.`, 'success');
     }
 
     function suggestBulkPrices() {
-      const pUnit = parseFloat(document.getElementById('asstBasePrice').value) || 0;
-      const pFull = parseFloat(document.getElementById('asstFullPrice').value) || 0;
-      const qFull = parseFloat(document.getElementById('asstFullQty').value) || 0;
-      if(pUnit <= 0 || pFull <= 0 || qFull <= 0) {
-        setBulkAssistantStatus('Completa precio unitario, envase completo y precio completo.', 'error');
+      const pUnit = Number(appState.currentPVP) || 0;
+      const unitCost = Number(appState.currentTotalCost) || 0;
+      const pFull = parseFloat(document.getElementById('asstFullPrice')?.value) || 0;
+      const qFull = parseFloat(document.getElementById('asstFullQty')?.value) || 0;
+      const closedProfit = pFull - unitCost * qFull;
+      if (pUnit <= unitCost || pFull <= 0 || qFull <= 0 || closedProfit <= 0) {
+        setBulkAssistantStatus('Revisa el costo, Precio 1 y los datos del envase completo; debe existir utilidad.', 'error');
         return false;
       }
-      const unitFull = pFull / qFull;
-      [2, 3, 4].forEach(i => {
-        const q = parseFloat(document.getElementById(`asstQty${i}`).value) || 0;
-        if(q > 0) {
-          let totalQ = 0;
-          if (i === 4) { totalQ = pFull - 10; }
-          else if (q >= qFull) { totalQ = pFull + (q - qFull) * unitFull; }
-          else {
-            let unitQ = pUnit - (pUnit - unitFull) * (q / qFull);
-            totalQ = q * unitQ;
-            if(totalQ >= pFull) totalQ = pFull - 15;
-          }
-          document.getElementById(`asstTotal${i}`).value = Math.round(totalQ);
-        }
-      });
-      const smallQty = parseFloat(document.getElementById('asstSmallPresentationQty')?.value) || 0;
-      const smallPrice = parseFloat(document.getElementById('asstSmallPresentationPrice')?.value) || 0;
-      if (smallQty > 0 && smallPrice > 0) {
-        if (smallQty >= qFull || smallPrice <= 3) {
-          setBulkAssistantStatus('La presentación pequeña debe tener cantidad menor al envase completo y precio mayor a $3.', 'error');
-          return false;
-        }
-        document.getElementById('asstQty2').value = smallQty;
-        if (smallPrice > 5) document.getElementById('asstTotal2').value = (smallPrice - 5).toFixed(2);
+      const q0 = closedProfit / (pUnit - unitCost);
+      const qCap = pFull / pUnit;
+      const range = qCap - q0;
+      if (!Number.isFinite(range) || range <= 0) {
+        const minimumUnitPrice = pFull / qFull;
+        setBulkAssistantStatus(`El margen actual no deja espacio para descuentos. Sube el margen para que P1 supere $${minimumUnitPrice.toFixed(3)} por gramo/ml.`, 'error');
+        return false;
       }
-      setBulkAssistantStatus('Sugerencias calculadas. Revisa los montos en verde.', 'success');
+      const quantities = [0.25, 0.5, 0.75].map(fraction => Math.max(1, Math.round(q0 + fraction * range)));
+      if (quantities.some((qty, index) => index > 0 && qty <= quantities[index - 1])) {
+        setBulkAssistantStatus('El tramo disponible es demasiado pequeño para generar tres cantidades distintas.', 'error');
+        return false;
+      }
+      quantities.forEach((qty, index) => {
+        const tier = index + 2;
+        const unitPrice = Math.ceil((unitCost + closedProfit / qty) * 100 - 1e-9) / 100;
+        document.getElementById(`asstQty${tier}`).value = qty;
+        document.getElementById(`asstTotal${tier}`).value = (unitPrice * qty).toFixed(4);
+      });
+      setBulkAssistantStatus('Sugerencias calculadas con la utilidad del envase cerrado.', 'success');
       return true;
     }
 
@@ -720,9 +739,9 @@
         restoreTier1AfterSmallPresentation();
       }
 
-      if(appState.volumeConfig[1]) { appState.volumeConfig[1].qty = q2; appState.volumeConfig[1].discount = smallQty > 0 && smallPrice > 0 ? parseFloat(d2.toFixed(8)) : Math.max(0, parseFloat(d2.toFixed(2))); }
-      if(appState.volumeConfig[2]) { appState.volumeConfig[2].qty = q3; appState.volumeConfig[2].discount = Math.max(0, parseFloat(d3.toFixed(2))); }
-      if(appState.volumeConfig[3]) { appState.volumeConfig[3].qty = q4; appState.volumeConfig[3].discount = Math.max(0, parseFloat(d4.toFixed(2))); }
+      if(appState.volumeConfig[1]) { appState.volumeConfig[1].qty = q2; appState.volumeConfig[1].discount = Math.max(0, parseFloat(d2.toFixed(12))); }
+      if(appState.volumeConfig[2]) { appState.volumeConfig[2].qty = q3; appState.volumeConfig[2].discount = Math.max(0, parseFloat(d3.toFixed(12))); }
+      if(appState.volumeConfig[3]) { appState.volumeConfig[3].qty = q4; appState.volumeConfig[3].discount = Math.max(0, parseFloat(d4.toFixed(12))); }
 
       saveLocal();
       const wasApplyingAutomaticCurve = automaticBulkCurveApplying;
