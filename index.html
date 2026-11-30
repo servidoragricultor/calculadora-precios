@@ -96,7 +96,7 @@
           <div class="mt-6 rounded-2xl border border-orange-100 bg-orange-50/60 p-5">
             <div class="mb-4">
               <h2 class="text-sm font-black uppercase tracking-wide text-gray-800">Presentaciones y escalas automáticas</h2>
-              <p class="mt-1 text-xs text-gray-500">Ingresa la cantidad y el precio de venta del envase completo. Precio 1 se calcula con el costo base y el margen de la categoría; los precios y cantidades de P2, P3 y P4 se calculan automáticamente para conservar la utilidad del envase cerrado. La presentación pequeña es opcional.</p>
+              <p class="mt-1 text-xs text-gray-500">Ingresa la cantidad y el precio de venta del envase completo. Precio 1 se calcula con el costo base y el margen de la categoría; los precios y cantidades de P2, P3 y P4 se calculan automáticamente para conservar la utilidad del envase cerrado.</p>
             </div>
             <div class="grid md:grid-cols-2 gap-5">
               <div class="rounded-xl border border-gray-100 bg-white p-4">
@@ -109,19 +109,6 @@
                   <div>
                     <label class="text-[10px] font-black uppercase tracking-widest text-gray-400">Precio de venta ($)</label>
                     <input type="number" id="asstFullPrice" min="0.01" step="0.01" placeholder="Ej. 500" oninput="handlePresentationPricingInput()" class="input-field mt-1 text-sm font-bold text-gray-700">
-                  </div>
-                </div>
-              </div>
-              <div class="rounded-xl border border-gray-100 bg-white p-4">
-                <h3 class="mb-3 text-xs font-black uppercase text-gray-700">Presentación pequeña <span class="font-medium normal-case text-gray-400">(opcional)</span></h3>
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="text-[10px] font-black uppercase tracking-widest text-gray-400">Cantidad (ml/g)</label>
-                    <input type="number" id="asstSmallPresentationQty" min="0.01" step="any" placeholder="Ej. 250" oninput="handlePresentationPricingInput()" class="input-field mt-1 text-sm font-bold text-gray-700">
-                  </div>
-                  <div>
-                    <label class="text-[10px] font-black uppercase tracking-widest text-gray-400">Precio de venta ($)</label>
-                    <input type="number" id="asstSmallPresentationPrice" min="0.01" step="0.01" placeholder="Ej. 150" oninput="handlePresentationPricingInput()" class="input-field mt-1 text-sm font-bold text-gray-700">
                   </div>
                 </div>
               </div>

@@ -521,33 +521,9 @@
     function syncBulkQuantities() {
       const fullQty = parseFloat(document.getElementById('asstFullQty')?.value) || 0;
       if (fullQty <= 0) return;
-      const smallQty = parseFloat(document.getElementById('asstSmallPresentationQty')?.value) || 0;
-      const smallPrice = parseFloat(document.getElementById('asstSmallPresentationPrice')?.value) || 0;
-      document.getElementById('asstQty2').value = smallQty > 0 && smallPrice > 0 ? smallQty : Math.round(fullQty * 0.5);
-      const q2 = parseFloat(document.getElementById('asstQty2').value) || 0;
-      document.getElementById('asstQty3').value = smallQty > 0 && smallPrice > 0
-        ? Math.max(Math.round(fullQty * 0.7), Math.round((q2 + fullQty) / 2))
-        : Math.round(fullQty * 0.7);
+      document.getElementById('asstQty2').value = Math.round(fullQty * 0.5);
+      document.getElementById('asstQty3').value = Math.round(fullQty * 0.7);
       document.getElementById('asstQty4').value = fullQty;
-    }
-
-    function calculateTier1SmallPresentationTotal() {
-      const referencePrice = parseFloat(document.getElementById('asstSmallPresentationPrice')?.value) || 0;
-      const smallQty = parseFloat(document.getElementById('asstSmallPresentationQty')?.value) || 0;
-      if (smallQty <= 0 || referencePrice <= 3) return null;
-      return Number((referencePrice - 3).toFixed(2));
-    }
-
-    function restoreTier1AfterSmallPresentation() {
-      const tier = appState.volumeConfig[0];
-      if (!tier?.smallPresentationBackup) return false;
-      tier.qty = tier.smallPresentationBackup.qty;
-      tier.discount = tier.smallPresentationBackup.discount;
-      delete tier.smallPresentationBackup;
-      saveLocal();
-      updateScales(appState.currentTotalCost, appState.currentPVP);
-      renderVolumeConfig();
-      return true;
     }
 
     let automaticBulkCurveTimer = null;
@@ -581,16 +557,6 @@
       const unitCost = Number(appState.currentTotalCost) || 0;
       const fullQty = parseFloat(document.getElementById('asstFullQty')?.value) || 0;
       const fullPrice = parseFloat(document.getElementById('asstFullPrice')?.value) || 0;
-      const smallQtyInput = document.getElementById('asstSmallPresentationQty')?.value;
-      const smallPriceInput = document.getElementById('asstSmallPresentationPrice')?.value;
-      const hasSmallQty = String(smallQtyInput || '').trim() !== '';
-      const hasSmallPrice = String(smallPriceInput || '').trim() !== '';
-      const smallQty = hasSmallQty ? Number(smallQtyInput) : 0;
-      const smallPrice = hasSmallPrice ? Number(smallPriceInput) : 0;
-      const hasValidSmallPackage = fullQty > 0 && fullPrice > 0 && hasSmallQty && hasSmallPrice &&
-        smallQty > 0 && smallQty < fullQty && smallPrice > 3;
-      if (!hasValidSmallPackage) restoreTier1AfterSmallPresentation();
-
       if (unitPrice <= 0) {
         setPresentationCurveStatus('Ingresa un costo base válido para obtener el Precio 1 y calcular las escalas.');
         return;
@@ -603,16 +569,6 @@
         setPresentationCurveStatus('El Precio 1 debe ser mayor que el costo por gramo o mililitro.', 'error');
         return;
       }
-      if (hasSmallQty !== hasSmallPrice) {
-        setPresentationCurveStatus('Completa cantidad y precio de la presentación pequeña, o deja ambos campos vacíos.', 'info');
-        return;
-      }
-
-      if (hasSmallQty && (smallQty <= 0 || smallPrice <= 3 || smallQty >= fullQty)) {
-        setPresentationCurveStatus('La presentación pequeña debe tener cantidad menor al envase completo y un precio mayor a $3.', 'error');
-        return;
-      }
-
       const closedCost = unitCost * fullQty;
       const closedProfit = fullPrice - closedCost;
       if (closedProfit <= 0) {
@@ -629,7 +585,7 @@
         return;
       }
 
-      const quantities = [0.25, 0.5, 0.75].map(fraction => Math.max(1, Math.round(q0 + fraction * range)));
+      const quantities = [0.25, 0.5, 0.75].map(fraction => Math.max(1, Math.ceil(q0 - 1e-9), Math.round(q0 + fraction * range)));
       if (quantities.some((qty, index) => index > 0 && qty <= quantities[index - 1])) {
         setPresentationCurveStatus('El tramo disponible es demasiado pequeño para crear tres cantidades distintas. Revisa los datos del envase.', 'error');
         return;
@@ -668,7 +624,7 @@
         setBulkAssistantStatus(`El margen actual no deja espacio para descuentos. Sube el margen para que P1 supere $${minimumUnitPrice.toFixed(3)} por gramo/ml.`, 'error');
         return false;
       }
-      const quantities = [0.25, 0.5, 0.75].map(fraction => Math.max(1, Math.round(q0 + fraction * range)));
+      const quantities = [0.25, 0.5, 0.75].map(fraction => Math.max(1, Math.ceil(q0 - 1e-9), Math.round(q0 + fraction * range)));
       if (quantities.some((qty, index) => index > 0 && qty <= quantities[index - 1])) {
         setBulkAssistantStatus('El tramo disponible es demasiado pequeño para generar tres cantidades distintas.', 'error');
         return false;
@@ -684,28 +640,8 @@
     }
 
     function applyBulkStrategy(automatic = false) {
-      const smallQty = parseFloat(document.getElementById('asstSmallPresentationQty')?.value) || 0;
-      const smallPrice = parseFloat(document.getElementById('asstSmallPresentationPrice')?.value) || 0;
-      const hasSmallQty = String(document.getElementById('asstSmallPresentationQty')?.value || '').trim() !== '';
-      const hasSmallPrice = String(document.getElementById('asstSmallPresentationPrice')?.value || '').trim() !== '';
-      if (hasSmallQty !== hasSmallPrice) {
-        setBulkAssistantStatus('Completa la cantidad y el precio de la presentación pequeña, o deja ambos campos vacíos.', 'error');
-        return false;
-      }
-      const fullQty = parseFloat(document.getElementById('asstFullQty')?.value) || 0;
-      const fullPrice = parseFloat(document.getElementById('asstFullPrice')?.value) || 0;
-      if (smallQty > 0 && smallPrice > 0) {
-        if (fullQty <= 0 || fullPrice <= 0 || smallQty >= fullQty) {
-          setBulkAssistantStatus('Completa un envase completo válido y una presentación pequeña menor antes de aplicar Precio 1.', 'error');
-          return false;
-        }
-        const smallPackageTotal = calculateTier1SmallPresentationTotal();
-        if (smallPackageTotal === null || smallPackageTotal <= 0) {
-          setBulkAssistantStatus('Completa una cantidad y un precio válidos para la presentación más pequeña; Precio 1 queda $3 por debajo de esa presentación.', 'error');
-          return false;
-        }
-      }
-      const basePrice = parseFloat(document.getElementById('asstBasePrice').value) || 1;
+      // Usa el Precio 1 exacto: el campo asstBasePrice solo muestra el valor redondeado a 2 decimales.
+      const basePrice = Number(appState.currentPVP) || parseFloat(document.getElementById('asstBasePrice').value) || 1;
       const q2 = parseFloat(document.getElementById('asstQty2').value) || 500;
       const t2 = parseFloat(document.getElementById('asstTotal2').value) || 0;
       let d2 = 0;
@@ -726,17 +662,10 @@
         return false;
       }
 
-      if (smallQty > 0 && smallPrice > 0 && appState.volumeConfig[0]) {
-        const tier = appState.volumeConfig[0];
-        const smallPackageTotal = calculateTier1SmallPresentationTotal();
-        if (!tier.smallPresentationBackup) {
-          tier.smallPresentationBackup = { qty: tier.qty, discount: tier.discount };
-        }
-        tier.qty = smallQty;
-        const tier1UnitPrice = smallPackageTotal / smallQty;
-        tier.discount = Number(((1 - (tier1UnitPrice / basePrice)) * 100).toFixed(8));
-      } else {
-        restoreTier1AfterSmallPresentation();
+      if (appState.volumeConfig[0]) {
+        appState.volumeConfig[0].qty = 1;
+        appState.volumeConfig[0].discount = 0;
+        delete appState.volumeConfig[0].smallPresentationBackup;
       }
 
       if(appState.volumeConfig[1]) { appState.volumeConfig[1].qty = q2; appState.volumeConfig[1].discount = Math.max(0, parseFloat(d2.toFixed(12))); }
