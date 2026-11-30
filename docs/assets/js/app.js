@@ -94,13 +94,11 @@
         };
       });
 
+      // Precio 1 siempre es por una unidad, sin descuento (también corrige configuraciones guardadas antes).
       normalized.volumeConfig = normalized.volumeConfig.map((tier, index) => ({
         label: String(tier.label || DEFAULT_VOLUME_CONFIG[index]?.label || `PRECIO ${index + 1}`),
-        qty: index === 3 && [1010, 1020].includes(Number(tier.qty)) ? 1000 : Number(tier.qty) || 0,
-        discount: Number(tier.discount) || 0,
-        ...(tier.smallPresentationBackup && Number.isFinite(Number(tier.smallPresentationBackup.qty)) && Number.isFinite(Number(tier.smallPresentationBackup.discount))
-          ? { smallPresentationBackup: { qty: Number(tier.smallPresentationBackup.qty), discount: Number(tier.smallPresentationBackup.discount) } }
-          : {})
+        qty: index === 0 ? 1 : (index === 3 && [1010, 1020].includes(Number(tier.qty)) ? 1000 : Number(tier.qty) || 0),
+        discount: index === 0 ? 0 : Number(tier.discount) || 0
       }));
 
       const uniqueCategories = [];
@@ -665,7 +663,6 @@
       if (appState.volumeConfig[0]) {
         appState.volumeConfig[0].qty = 1;
         appState.volumeConfig[0].discount = 0;
-        delete appState.volumeConfig[0].smallPresentationBackup;
       }
 
       if(appState.volumeConfig[1]) { appState.volumeConfig[1].qty = q2; appState.volumeConfig[1].discount = Math.max(0, parseFloat(d2.toFixed(12))); }
