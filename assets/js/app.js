@@ -547,7 +547,9 @@
     function scheduleAutomaticBulkCurve() {
       if (automaticBulkCurveApplying) return;
       clearTimeout(automaticBulkCurveTimer);
-      automaticBulkCurveTimer = setTimeout(applyAutomaticBulkCurve, 500);
+      // Se aplica en el mismo ciclo para que la tabla de escalas no muestre primero
+      // las cantidades anteriores y medio segundo después las nuevas (parpadeo).
+      applyAutomaticBulkCurve();
     }
 
     function applyAutomaticBulkCurve() {
