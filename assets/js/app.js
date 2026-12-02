@@ -2970,6 +2970,14 @@
       const searchInput = document.getElementById('calcCategorySearch');
       const preserveSearch = Boolean(searchInput && document.activeElement === searchInput);
       const incomingState = cloudV2ToAppState(remote, appState);
+      // Si la nube trae exactamente lo que ya hay en pantalla (p. ej. la confirmación de
+      // nuestra propia escritura), solo se actualiza la base de sync y no se repinta nada.
+      // Repintar aquí reconstruía el editor de márgenes varias veces tras cada cambio.
+      if (localCloudStateSignature(incomingState) === localCloudStateSignature(appState)) {
+        storeCloudSyncBase(remote);
+        writeCloudPending({});
+        return;
+      }
       const currentRaw = localStorage.getItem(CONFIG.LS_KEY);
       if (currentRaw) saveLocalBackup(currentRaw, 'Antes de combinar cambios de nube');
       applyingCloudState = true;
