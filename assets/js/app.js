@@ -2272,11 +2272,25 @@
       return { volumeConfig: merged.filter(Boolean), localFieldApplied };
     }
 
+    // Ordena las llaves de los objetos para comparar por contenido: Firestore devuelve
+    // los campos de los mapas en otro orden (p. ej. metadata.desc antes de icon), y sin
+    // esto dos estados iguales parecían distintos y se repintaba el editor en cada sync.
+    function sortObjectKeysDeep(value) {
+      if (Array.isArray(value)) return value.map(sortObjectKeysDeep);
+      if (value && typeof value === 'object') {
+        return Object.keys(value).sort().reduce((sorted, key) => {
+          sorted[key] = sortObjectKeysDeep(value[key]);
+          return sorted;
+        }, {});
+      }
+      return value;
+    }
+
     function localCloudStateSignature(state) {
-      return encodeStateForStorage({
+      return encodeStateForStorage(sortObjectKeysDeep({
         categoryRecords: cloudCategoryRecordsFromState(state, 0),
         volumeConfig: state.volumeConfig || []
-      });
+      }));
     }
 
     function readCloudPending() {
