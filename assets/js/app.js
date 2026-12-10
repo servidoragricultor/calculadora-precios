@@ -1163,6 +1163,224 @@
     let categoryImageValidationTimers = {};
     let categoryImageAutosaveTimers = {};
     let expandedCategoryCard = null;
+
+    // ---- Carpetas de categorías ----
+    // La carpeta se guarda en categoryMetadata[cat].folder, así viaja con la categoría a la nube.
+    const NEW_FOLDER_OPTION = '__nueva_carpeta__';
+    const OPEN_FOLDERS_KEY = 'calc-open-config-folders';
+    let openConfigFolders = (() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(OPEN_FOLDERS_KEY) || '{}');
+        return { cat: saved.cat || {}, margin: saved.margin || {} };
+      } catch (error) {
+        return { cat: {}, margin: {} };
+      }
+    })();
+
+    function getCategoryFolder(cat) {
+      return String(appState.categoryMetadata?.[cat]?.folder || '').trim();
+    }
+
+    function getCategoryFolders() {
+      return [...new Set(appState.categories.map(getCategoryFolder).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+    }
+
+    function resolveFolderName(name) {
+      const clean = String(name || '').trim().replace(/\s+/g, ' ');
+      if (!clean) return '';
+      return getCategoryFolders().find(folder => categoryNameKey(folder) === categoryNameKey(clean)) || clean;
+    }
+
+    function assignCategoriesToFolder(categories, folder) {
+      const target = resolveFolderName(folder);
+      categories.forEach(cat => {
+        if (getCategoryFolder(cat) === target) return;
+        const meta = ensureCategoryMeta(cat);
+        if (target) meta.folder = target;
+        else delete meta.folder;
+      });
+      if (target) {
+        openConfigFolders.cat[target] = true;
+        openConfigFolders.margin[target] = true;
+        saveOpenFolders();
+      }
+      saveLocal();
+      renderCategoryManager();
+      renderConfigTables();
+      return target;
+    }
+
+    function setCategoryFolder(cat, value) {
+      let folder = value;
+      if (value === NEW_FOLDER_OPTION) {
+        folder = prompt('Nombre de la nueva carpeta:');
+        if (!folder || !folder.trim()) {
+          renderCategoryManager();
+          return;
+        }
+      }
+      const target = assignCategoriesToFolder([cat], folder);
+      showToast(target ? `"${cat}" movida a ${target}` : `"${cat}" quedó sin carpeta`);
+    }
+
+    function renameCategoryFolder(folder) {
+      const next = prompt('Nuevo nombre de la carpeta:', folder);
+      if (!next || !next.trim() || next.trim() === folder) return;
+      const members = appState.categories.filter(cat => getCategoryFolder(cat) === folder);
+      const target = assignCategoriesToFolder(members, next);
+      showToast(`Carpeta renombrada a ${target}`);
+    }
+
+    function deleteCategoryFolder(folder) {
+      const members = appState.categories.filter(cat => getCategoryFolder(cat) === folder);
+      if (!confirm(`¿Quitar la carpeta "${folder}"?\n\nSus ${members.length} categorías NO se borran; quedan en "Sin carpeta".`)) return;
+      assignCategoriesToFolder(members, '');
+      showToast(`Carpeta ${folder} quitada`);
+    }
+
+    function saveOpenFolders() {
+      try { localStorage.setItem(OPEN_FOLDERS_KEY, JSON.stringify(openConfigFolders)); } catch (error) {}
+    }
+
+    function isConfigFolderOpen(section, folder) {
+      const saved = openConfigFolders[section]?.[folder];
+      if (typeof saved === 'boolean') return saved;
+      return folder === ''; // "Sin carpeta" abierta por defecto, las carpetas cerradas
+    }
+
+    function toggleConfigFolder(section, folder) {
+      openConfigFolders[section][folder] = !isConfigFolderOpen(section, folder);
+      saveOpenFolders();
+      if (section === 'cat') renderCategoryManager();
+      else renderConfigTables();
+    }
+
+    function renderFolderGroups(section, categories, cardsHtml, searching) {
+      const folders = getCategoryFolders();
+      // Sin carpetas creadas: lista normal como antes.
+      if (folders.length === 0) return categories.map(cat => cardsHtml[cat] || '').join('');
+
+      const expandedCard = section === 'cat' ? expandedCategoryCard : expandedMarginCard;
+      const groups = [...folders, ''].map(folder => ({
+        folder,
+        cats: categories.filter(cat => getCategoryFolder(cat) === folder)
+      })).filter(group => group.cats.length > 0);
+
+      return groups.map(({ folder, cats }) => {
+        const isOpen = searching || cats.includes(expandedCard) || isConfigFolderOpen(section, folder);
+        const folderAction = `decodeURIComponent('${encodeURIComponent(folder)}')`;
+        const title = folder ? escapeHtml(folder) : 'Sin carpeta';
+        const btn = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition border';
+        const manageButtons = section === 'cat' && folder ? `
+            <div class="flex flex-wrap gap-2 px-4 pb-3 -mt-1">
+              <button type="button" onclick="openFolderAssignPanel(${folderAction})" class="${btn} bg-gray-800 text-white border-gray-800 hover:bg-black"><i data-lucide="list-checks" class="w-3.5 h-3.5"></i> Agregar o sacar categorías</button>
+            </div>` : '';
+        return `
+          <div class="md:col-span-2 rounded-2xl border ${folder ? 'border-gray-200 bg-white' : 'border-dashed border-gray-200 bg-white'} shadow-sm">
+            <div class="flex items-center gap-2 px-4 py-3">
+              <button type="button" onclick="toggleConfigFolder('${section}', ${folderAction})" class="flex items-center gap-3 text-left min-w-0">
+                <i data-lucide="${folder ? (isOpen ? 'folder-open' : 'folder') : 'inbox'}" class="w-5 h-5 ${folder ? 'text-amber-500' : 'text-gray-400'} shrink-0"></i>
+                <span class="font-black text-sm uppercase tracking-wide text-gray-700 hover:text-gray-900 truncate">${title}</span>
+                <span class="shrink-0 text-[10px] font-black text-gray-500 bg-gray-100 rounded-full px-2 py-0.5">${cats.length}</span>
+              </button>${section === 'cat' && folder ? `
+              <button type="button" onclick="renameCategoryFolder(${folderAction})" class="shrink-0 p-1.5 rounded-lg text-gray-300 hover:text-gray-700 hover:bg-gray-100 transition" title="Cambiar nombre" aria-label="Cambiar nombre de la carpeta"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+              <button type="button" onclick="deleteCategoryFolder(${folderAction})" class="shrink-0 p-1.5 rounded-lg text-red-300 hover:text-red-500 hover:bg-red-50 transition" title="Eliminar carpeta (las categorías no se borran)" aria-label="Eliminar carpeta"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ''}
+              <button type="button" onclick="toggleConfigFolder('${section}', ${folderAction})" class="flex-1 self-stretch flex items-center justify-end group min-w-0" aria-label="${isOpen ? 'Cerrar' : 'Abrir'} carpeta">
+                <span class="ml-auto shrink-0 flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-gray-400 group-hover:text-gray-700">${isOpen ? 'Cerrar' : 'Abrir'} <i data-lucide="chevron-${isOpen ? 'up' : 'down'}" class="w-4 h-4"></i></span>
+              </button>
+            </div>${isOpen ? manageButtons : ''}
+            <div class="${isOpen ? 'grid' : 'hidden'} grid-cols-1 md:grid-cols-2 gap-4 px-4 pb-4">
+              ${cats.map(cat => cardsHtml[cat] || '').join('')}
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    let editingFolder = '';
+
+    function toggleFolderAssignPanel() {
+      const panel = document.getElementById('categoryFolderPanel');
+      if (!panel) return;
+      if (panel.classList.contains('hidden')) openFolderAssignPanel('');
+      else panel.classList.add('hidden');
+    }
+
+    function openFolderAssignPanel(folder = '') {
+      const panel = document.getElementById('categoryFolderPanel');
+      if (!panel) return;
+      editingFolder = folder;
+      panel.classList.remove('hidden');
+      renderFolderAssignPanel();
+      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function renderFolderAssignPanel() {
+      const panel = document.getElementById('categoryFolderPanel');
+      if (!panel) return;
+      const folders = getCategoryFolders();
+      const editing = editingFolder;
+      const stepTitle = 'block text-xs font-black text-gray-700 mb-2';
+      const stepNum = 'inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-500 text-white text-[10px] mr-1';
+      panel.innerHTML = `
+        <div class="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
+          <p class="text-sm font-black uppercase tracking-wide text-amber-800 flex items-center gap-2"><i data-lucide="folder-plus" class="w-5 h-5"></i> ${editing ? `Carpeta: ${escapeHtml(editing)}` : 'Nueva carpeta'}</p>
+          <div>
+            <label for="folderAssignName" class="${stepTitle}"><span class="${stepNum}">1</span> ${editing ? 'Nombre de la carpeta' : 'Escribe el nombre de la carpeta'}</label>
+            <input id="folderAssignName" list="folderAssignOptions" value="${escapeHtmlAttr(editing)}" placeholder="Ej: Fertilizantes" class="w-full p-3 border border-gray-200 rounded-xl text-sm font-semibold bg-white outline-none focus:ring-2 focus:ring-amber-100">
+            <datalist id="folderAssignOptions">${folders.map(folder => `<option value="${escapeHtmlAttr(folder)}"></option>`).join('')}</datalist>
+          </div>
+          <div>
+            <span class="${stepTitle}"><span class="${stepNum}">2</span> Marca las categorías que van dentro${editing ? ' (desmarca las que quieras sacar)' : ''}</span>
+            <input id="folderAssignFilter" oninput="filterFolderAssignList()" placeholder="Buscar categoría..." class="w-full p-2 mb-2 border border-gray-200 rounded-lg text-sm font-semibold bg-white outline-none focus:ring-2 focus:ring-amber-100">
+          <div id="folderAssignList" class="max-h-72 overflow-y-auto rounded-xl border border-gray-200 bg-white divide-y divide-gray-100">
+            ${appState.categories.map(cat => `
+              <label class="folder-assign-row flex items-center gap-3 px-3 py-2 text-sm cursor-pointer hover:bg-gray-50" data-search="${escapeHtmlAttr(normalizeText(cat))}">
+                <input type="checkbox" value="${escapeHtmlAttr(cat)}" ${editing && getCategoryFolder(cat) === editing ? 'checked' : ''} class="w-4 h-4 accent-gray-800">
+                <span class="font-semibold text-gray-700 truncate">${escapeHtml(cat)}</span>
+                <span class="ml-auto shrink-0 text-[10px] font-bold text-gray-400">${getCategoryFolder(cat) ? `en ${escapeHtml(getCategoryFolder(cat))}` : ''}</span>
+              </label>`).join('')}
+          </div>
+          </div>
+          <div>
+            <span class="${stepTitle}"><span class="${stepNum}">3</span> Guarda</span>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="applyFolderAssignPanel()" class="px-5 py-3 rounded-xl text-xs font-black uppercase bg-gray-800 text-white hover:bg-black shadow">Guardar carpeta</button>
+              <button type="button" onclick="toggleFolderAssignPanel()" class="px-5 py-3 rounded-xl text-xs font-black uppercase bg-white border border-gray-200 text-gray-600 hover:bg-gray-100">Cancelar</button>
+            </div>
+          </div>
+        </div>`;
+      if (window.lucide) lucide.createIcons();
+      document.getElementById('folderAssignName')?.focus();
+    }
+
+    function filterFolderAssignList() {
+      const term = normalizeText(document.getElementById('folderAssignFilter')?.value || '');
+      document.querySelectorAll('#folderAssignList .folder-assign-row').forEach(row => {
+        row.classList.toggle('hidden', !row.dataset.search.includes(term));
+      });
+    }
+
+    function applyFolderAssignPanel() {
+      const name = document.getElementById('folderAssignName')?.value || '';
+      if (!name.trim()) {
+        alert('Escribe el nombre de la carpeta.');
+        return;
+      }
+      const selected = [...document.querySelectorAll('#folderAssignList input[type="checkbox"]:checked')].map(input => input.value);
+      const removed = editingFolder
+        ? appState.categories.filter(cat => getCategoryFolder(cat) === editingFolder && !selected.includes(cat))
+        : [];
+      if (selected.length === 0 && !editingFolder) {
+        alert('Marca al menos una categoría para meterla en la carpeta.');
+        return;
+      }
+      if (removed.length) assignCategoriesToFolder(removed, '');
+      const target = selected.length ? assignCategoriesToFolder(selected, name) : resolveFolderName(name);
+      document.getElementById('categoryFolderPanel')?.classList.add('hidden');
+      editingFolder = '';
+      showToast(selected.length ? `Carpeta ${target}: ${selected.length} categoría(s)` : 'Carpeta vacía: se quitó');
+    }
     let expandedMarginCard = null;
 
     function slugifyDomId(value) {
@@ -1435,6 +1653,7 @@
         return;
       }
 
+      const categoryCardsHtml = {};
       filteredCategories.forEach(({ cat, index }) => {
         let meta = { icon: " ", desc: "", imgs: [""] };
 
@@ -1454,8 +1673,14 @@
         const safeDesc = escapeHtmlAttr(meta.desc || '');
         const safeImg1 = escapeHtmlAttr(currentImgValue);
         const isExpanded = expandedCategoryCard === cat;
+        const currentFolder = getCategoryFolder(cat);
+        const folderOptions = [
+          `<option value="" ${currentFolder ? '' : 'selected'}>Sin carpeta</option>`,
+          ...getCategoryFolders().map(folder => `<option value="${escapeHtmlAttr(folder)}" ${folder === currentFolder ? 'selected' : ''}>${escapeHtml(folder)}</option>`),
+          `<option value="${NEW_FOLDER_OPTION}">+ Nueva carpeta...</option>`
+        ].join('');
 
-        container.innerHTML += `
+        categoryCardsHtml[cat] = `
           <div class="bg-gray-50 p-4 rounded-2xl border border-gray-100 shadow-sm space-y-4 relative overflow-hidden ${isExpanded ? 'ring-2 ring-gray-200' : ''}">
             <div class="absolute top-0 left-0 w-1 h-full bg-gray-400"></div>
 
@@ -1482,6 +1707,14 @@
               <button onclick="removeCategory(${index})" class="text-red-300 hover:text-red-500">
                 <i data-lucide="trash-2" class="w-4 h-4"></i>
               </button>
+            </div>
+
+            <div class="pl-2">
+              <label class="text-[10px] font-black text-gray-400 uppercase tracking-widest flex items-center gap-1 mb-2"><i data-lucide="folder" class="w-3 h-3"></i> Está en la carpeta</label>
+              <select
+                onchange="setCategoryFolder(${safeCatAction}, this.value)"
+                class="text-[10px] font-bold p-2 border border-gray-200 rounded-lg w-full bg-white outline-none focus:ring-1 focus:ring-gray-300"
+              >${folderOptions}</select>
             </div>
 
             <div class="grid grid-cols-2 gap-2 pl-2">
@@ -1554,6 +1787,8 @@
           </div>
         `;
       });
+
+      container.innerHTML = renderFolderGroups('cat', filteredCategories.map(item => item.cat), categoryCardsHtml, normalizeText(searchTerm).trim() !== '');
 
       if (window.lucide) lucide.createIcons();
       updateCategoryDropdowns();
@@ -1769,6 +2004,7 @@
         return;
       }
 
+      const marginCardsHtml = {};
       filteredCategories.forEach(cat => {
         const safeCat = escapeHtml(cat);
         const safeCatAction = `decodeURIComponent('${encodeURIComponent(cat)}')`;
@@ -1821,9 +2057,10 @@
           </div>
         </div>`;
 
-        container.innerHTML += html;
+        marginCardsHtml[cat] = html;
       });
 
+      container.innerHTML = renderFolderGroups('margin', filteredCategories, marginCardsHtml, normalizeText(searchTerm).trim() !== '');
       lucide.createIcons();
     }
 
