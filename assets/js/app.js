@@ -542,6 +542,77 @@
     function handlePresentationPricingInput() {
       syncBulkQuantities();
       scheduleAutomaticBulkCurve();
+      if (getJarLink().active) runCalculations();
+    }
+
+    const JAR_LINK_DISCOUNT = 0.97;
+
+    function getJarLink() {
+      const enabled = Boolean(document.getElementById('jarLinkToggle')?.checked);
+      const qty = parseFloat(document.getElementById('jarQty')?.value) || 0;
+      const price = parseFloat(document.getElementById('jarPrice')?.value) || 0;
+      const costInput = document.getElementById('jarCost')?.value;
+      const cost = costInput === undefined || String(costInput).trim() === '' ? null : (parseFloat(costInput) || 0);
+      const active = enabled && qty > 0 && price > 0;
+      const unitPrice = active ? Math.ceil((price / qty) * JAR_LINK_DISCOUNT * 100 - 1e-9) / 100 : 0;
+      return { enabled, active, qty, price, cost, unitPrice };
+    }
+
+    function handleJarLinkInput() {
+      const enabled = Boolean(document.getElementById('jarLinkToggle')?.checked);
+      document.getElementById('jarLinkFields')?.classList.toggle('hidden', !enabled);
+      const manualToggle = document.getElementById('calcManualToggle');
+      if (manualToggle) manualToggle.disabled = enabled;
+      runCalculations();
+    }
+
+    function updateJarLinkStatus(jarLink, unitCost, unitPrice) {
+      const status = document.getElementById('jarLinkStatus');
+      if (!status || !jarLink.enabled) return;
+      const paint = (state, html) => {
+        const colors = { info: 'text-gray-500 bg-gray-50', ok: 'text-green-800 bg-green-50 border border-green-200', bad: 'text-red-800 bg-red-50 border border-red-200' };
+        status.className = `rounded-xl px-3 py-2 text-xs font-bold ${colors[state]}`;
+        status.innerHTML = html;
+      };
+      if (!jarLink.active) {
+        paint('info', 'Escribe los ml y el precio del frasco.');
+        return;
+      }
+
+      const qty = jarLink.qty;
+      const jarPerUnit = jarLink.price / qty;
+      const bulkTotal = unitPrice * qty;
+      const lines = [`P1 = ${fmt$(jarLink.price)} ÷ ${qty} × 0.97 → <b>${fmt$(unitPrice)}</b> por ml/g`];
+      const problems = [];
+
+      const customerPaysLess = bulkTotal <= jarLink.price + 1e-9;
+      lines.push(`${customerPaysLess ? '✔' : '✖'} Cliente: ${qty} a granel ${fmt$(bulkTotal)} vs frasco ${fmt$(jarLink.price)}`);
+      if (!customerPaysLess) problems.push('el granel sale más caro que el frasco');
+
+      if (unitCost > 0 && unitPrice <= unitCost) problems.push('el costo por ml/g es mayor o igual que el precio');
+
+      if (jarLink.cost !== null) {
+        const bulkProfit = (unitPrice - unitCost) * qty;
+        const jarProfit = jarLink.price - jarLink.cost;
+        const earnsMore = bulkProfit >= jarProfit - 1e-9;
+        lines.push(`${earnsMore ? '✔' : '✖'} Tú: ganas ${fmt$(bulkProfit)} a granel vs ${fmt$(jarProfit)} con el frasco`);
+        if (!earnsMore) problems.push('ganas menos a granel que con el frasco');
+      }
+
+      const fullQty = parseFloat(document.getElementById('asstFullQty')?.value) || 0;
+      const fullPrice = parseFloat(document.getElementById('asstFullPrice')?.value) || 0;
+      if (fullQty > 0 && fullPrice > 0) {
+        const fullPerUnit = fullPrice / fullQty;
+        const ok = fullPerUnit < unitPrice;
+        lines.push(`${ok ? '✔' : '✖'} Envase completo: ${fmt$(fullPerUnit)} por ml/g (debe ser menor que P1 para que haya descuentos)`);
+        if (!ok) problems.push('el envase completo sale igual o más caro por ml/g que P1');
+      }
+      if (jarPerUnit <= 0) problems.push('precio del frasco inválido');
+
+      const head = problems.length
+        ? `🔴 Incongruencia de costo: ${problems.join('; ')}.`
+        : '🟢 Todo en orden: el cliente paga menos y el precio respeta los descuentos.';
+      paint(problems.length ? 'bad' : 'ok', `<p class="mb-1">${head}</p><ul class="space-y-0.5 font-semibold">${lines.map(line => `<li>${line}</li>`).join('')}</ul>`);
     }
 
     function scheduleAutomaticBulkCurve() {
@@ -900,7 +971,14 @@
       }
 
       const ratio = Math.min(m/100, 0.99);
-      const finalPrice = totalCost / (1 - ratio);
+      let finalPrice = totalCost / (1 - ratio);
+
+      // Granel ligado a frasco: P1 = precio del frasco por ml/g con 3% menos, redondeado hacia arriba al centavo.
+      const jarLink = getJarLink();
+      if (jarLink.active) {
+        finalPrice = jarLink.unitPrice;
+        m = finalPrice > 0 ? ((finalPrice - totalCost) / finalPrice) * 100 : 0;
+      }
 
       appState.currentPVP = finalPrice;
       appState.currentTotalCost = totalCost;
@@ -908,6 +986,7 @@
       updateMainUI({ finalPrice, profit: finalPrice - totalCost, marginPct: m, totalCost, baseCost, extraCost, iepsAmt, ivaAmt, includeIva });
       updateScales(totalCost, finalPrice);
       renderVolumeConfig(totalCost, finalPrice);
+      updateJarLinkStatus(jarLink, totalCost, finalPrice);
 
       const asstBasePriceInput = document.getElementById('asstBasePrice');
       if(asstBasePriceInput && finalPrice > 0) asstBasePriceInput.value = finalPrice.toFixed(2);
