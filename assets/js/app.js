@@ -550,6 +550,33 @@
     }
 
     const JAR_LINK_DISCOUNT = 0.97;
+    const COST_UNIT_KEY = 'calc-cost-unit';
+
+    function getCostUnit() {
+      try { return localStorage.getItem(COST_UNIT_KEY) === 'bulk' ? 'bulk' : 'unit'; } catch (error) { return 'unit'; }
+    }
+
+    function paintCostUnit() {
+      const unit = getCostUnit();
+      [['costUnitUnit', 'unit'], ['costUnitBulk', 'bulk']].forEach(([id, value]) => {
+        const button = document.getElementById(id);
+        if (!button) return;
+        const active = unit === value;
+        button.classList.toggle('bg-gray-800', active);
+        button.classList.toggle('text-white', active);
+        button.classList.toggle('shadow-sm', active);
+        button.classList.toggle('text-gray-500', !active);
+        button.setAttribute('aria-pressed', String(active));
+      });
+    }
+
+    function setCostUnit(unit) {
+      try { localStorage.setItem(COST_UNIT_KEY, unit === 'bulk' ? 'bulk' : 'unit'); } catch (error) {}
+      paintCostUnit();
+      runCalculations();
+    }
+
+    document.addEventListener('DOMContentLoaded', paintCostUnit);
 
     function getJarLink() {
       const qty = parseFloat(document.getElementById('jarQty')?.value) || 0;
@@ -587,7 +614,9 @@
       const qty = jarLink.qty;
       const jarPerUnit = jarLink.price / qty;
       const bulkTotal = unitPrice * qty;
-      const lines = [`P1 = ${fmt$(jarLink.price)} ÷ ${qty} × 0.97 → <b>${fmt$(unitPrice)}</b> por ml/g`];
+      const bulkMode = getCostUnit() === 'bulk';
+      const lines = [`${bulkMode ? 'Precio a granel' : 'P1'} = ${fmt$(jarLink.price)} ÷ ${qty} × 0.97 → <b>${fmt$(unitPrice)}</b> por ml/g`];
+      if (bulkMode) lines.push(`Costo por ml/g: ${fmt$(unitCost)} (costo por Litro/Kg ÷ 1000)`);
       const problems = [];
 
       const customerPaysLess = bulkTotal <= jarLink.price + 1e-9;
@@ -979,8 +1008,11 @@
       let finalPrice = totalCost / (1 - ratio);
 
       // Granel ligado a frasco: P1 = precio del frasco por ml/g con 3% menos, redondeado hacia arriba al centavo.
+      // Si el costo es por Litro/Kg, el precio principal no cambia: el de granel por ml/g se muestra aparte.
       const jarLink = getJarLink();
-      if (jarLink.active) {
+      const costPerSmallUnit = getCostUnit() === 'bulk' ? totalCost / 1000 : totalCost;
+      const jarOverridesPrice = jarLink.active && getCostUnit() === 'unit';
+      if (jarOverridesPrice) {
         finalPrice = jarLink.unitPrice;
         m = finalPrice > 0 ? ((finalPrice - totalCost) / finalPrice) * 100 : 0;
       }
@@ -991,7 +1023,7 @@
       updateMainUI({ finalPrice, profit: finalPrice - totalCost, marginPct: m, totalCost, baseCost, extraCost, iepsAmt, ivaAmt, includeIva });
       updateScales(totalCost, finalPrice);
       renderVolumeConfig(totalCost, finalPrice);
-      updateJarLinkStatus(jarLink, totalCost, finalPrice);
+      updateJarLinkStatus(jarLink, costPerSmallUnit, jarOverridesPrice ? finalPrice : jarLink.unitPrice);
 
       const asstBasePriceInput = document.getElementById('asstBasePrice');
       if(asstBasePriceInput && finalPrice > 0) asstBasePriceInput.value = finalPrice.toFixed(2);
@@ -999,7 +1031,7 @@
       unlockCalculatorControls();
       // Con frasco el margen lo manda el frasco: el margen manual no aplica.
       const manualToggle = document.getElementById('calcManualToggle');
-      if (manualToggle) manualToggle.disabled = jarLink.active;
+      if (manualToggle) manualToggle.disabled = jarOverridesPrice;
       scheduleAutomaticBulkCurve();
     }
 
