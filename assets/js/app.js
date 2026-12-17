@@ -462,6 +462,10 @@
       }
 
       resetBaseCostAddons();
+      ['jarQty', 'jarPrice', 'jarCost'].forEach(id => {
+        const input = document.getElementById(id);
+        if (input) input.value = '';
+      });
       runCalculations();
       showToast('Cálculo reiniciado');
     }
@@ -548,34 +552,35 @@
     const JAR_LINK_DISCOUNT = 0.97;
 
     function getJarLink() {
-      const enabled = Boolean(document.getElementById('jarLinkToggle')?.checked);
       const qty = parseFloat(document.getElementById('jarQty')?.value) || 0;
       const price = parseFloat(document.getElementById('jarPrice')?.value) || 0;
       const costInput = document.getElementById('jarCost')?.value;
       const cost = costInput === undefined || String(costInput).trim() === '' ? null : (parseFloat(costInput) || 0);
-      const active = enabled && qty > 0 && price > 0;
+      // Se activa sola en cuanto hay ml y precio del frasco.
+      const enabled = qty > 0 || price > 0;
+      const active = qty > 0 && price > 0;
       const unitPrice = active ? Math.ceil((price / qty) * JAR_LINK_DISCOUNT * 100 - 1e-9) / 100 : 0;
       return { enabled, active, qty, price, cost, unitPrice };
     }
 
     function handleJarLinkInput() {
-      const enabled = Boolean(document.getElementById('jarLinkToggle')?.checked);
-      document.getElementById('jarLinkFields')?.classList.toggle('hidden', !enabled);
-      const manualToggle = document.getElementById('calcManualToggle');
-      if (manualToggle) manualToggle.disabled = enabled;
       runCalculations();
     }
 
     function updateJarLinkStatus(jarLink, unitCost, unitPrice) {
       const status = document.getElementById('jarLinkStatus');
-      if (!status || !jarLink.enabled) return;
+      if (!status) return;
       const paint = (state, html) => {
         const colors = { info: 'text-gray-500 bg-gray-50', ok: 'text-green-800 bg-green-50 border border-green-200', bad: 'text-red-800 bg-red-50 border border-red-200' };
         status.className = `rounded-xl px-3 py-2 text-xs font-bold ${colors[state]}`;
         status.innerHTML = html;
       };
+      if (!jarLink.enabled) {
+        paint('info', 'Sin frasco: Precio 1 usa el margen de la categoría.');
+        return;
+      }
       if (!jarLink.active) {
-        paint('info', 'Escribe los ml y el precio del frasco.');
+        paint('info', 'Falta ' + (jarLink.qty > 0 ? 'el precio' : 'los ml') + ' del frasco para activar la regla.');
         return;
       }
 
@@ -992,6 +997,9 @@
       if(asstBasePriceInput && finalPrice > 0) asstBasePriceInput.value = finalPrice.toFixed(2);
 
       unlockCalculatorControls();
+      // Con frasco el margen lo manda el frasco: el margen manual no aplica.
+      const manualToggle = document.getElementById('calcManualToggle');
+      if (manualToggle) manualToggle.disabled = jarLink.active;
       scheduleAutomaticBulkCurve();
     }
 
