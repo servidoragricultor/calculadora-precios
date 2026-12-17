@@ -550,33 +550,13 @@
     }
 
     const JAR_LINK_DISCOUNT = 0.97;
-    const COST_UNIT_KEY = 'calc-cost-unit';
+    // Si el costo base es mucho mayor que el precio por ml/g del frasco, es un costo por Litro/Kg.
+    const BULK_COST_RATIO = 20;
 
-    function getCostUnit() {
-      try { return localStorage.getItem(COST_UNIT_KEY) === 'bulk' ? 'bulk' : 'unit'; } catch (error) { return 'unit'; }
+    function isCostPerBulkUnit(totalCost, jarLink) {
+      if (!jarLink.active) return false;
+      return totalCost >= (jarLink.price / jarLink.qty) * BULK_COST_RATIO;
     }
-
-    function paintCostUnit() {
-      const unit = getCostUnit();
-      [['costUnitUnit', 'unit'], ['costUnitBulk', 'bulk']].forEach(([id, value]) => {
-        const button = document.getElementById(id);
-        if (!button) return;
-        const active = unit === value;
-        button.classList.toggle('bg-gray-800', active);
-        button.classList.toggle('text-white', active);
-        button.classList.toggle('shadow-sm', active);
-        button.classList.toggle('text-gray-500', !active);
-        button.setAttribute('aria-pressed', String(active));
-      });
-    }
-
-    function setCostUnit(unit) {
-      try { localStorage.setItem(COST_UNIT_KEY, unit === 'bulk' ? 'bulk' : 'unit'); } catch (error) {}
-      paintCostUnit();
-      runCalculations();
-    }
-
-    document.addEventListener('DOMContentLoaded', paintCostUnit);
 
     function getJarLink() {
       const qty = parseFloat(document.getElementById('jarQty')?.value) || 0;
@@ -594,7 +574,7 @@
       runCalculations();
     }
 
-    function updateJarLinkStatus(jarLink, unitCost, unitPrice) {
+    function updateJarLinkStatus(jarLink, unitCost, unitPrice, bulkMode = false) {
       const status = document.getElementById('jarLinkStatus');
       if (!status) return;
       const paint = (state, html) => {
@@ -614,9 +594,10 @@
       const qty = jarLink.qty;
       const jarPerUnit = jarLink.price / qty;
       const bulkTotal = unitPrice * qty;
-      const bulkMode = getCostUnit() === 'bulk';
-      const lines = [`${bulkMode ? 'Precio a granel' : 'P1'} = ${fmt$(jarLink.price)} ÷ ${qty} × 0.97 → <b>${fmt$(unitPrice)}</b> por ml/g`];
-      if (bulkMode) lines.push(`Costo por ml/g: ${fmt$(unitCost)} (costo por Litro/Kg ÷ 1000)`);
+      const lines = [`Precio a granel: <b>${fmt$(unitPrice)}</b> por ml/g (${fmt$(jarLink.price)} ÷ ${qty} × 0.97)`];
+      lines.push(bulkMode
+        ? `Costo por ml/g: ${fmt$(unitCost)} (tu costo base es por litro/kg, ÷ 1000). El precio de venta final de arriba no cambia.`
+        : `El precio de venta final de arriba ya es este precio por ml/g.`);
       const problems = [];
 
       const customerPaysLess = bulkTotal <= jarLink.price + 1e-9;
@@ -1010,8 +991,9 @@
       // Granel ligado a frasco: P1 = precio del frasco por ml/g con 3% menos, redondeado hacia arriba al centavo.
       // Si el costo es por Litro/Kg, el precio principal no cambia: el de granel por ml/g se muestra aparte.
       const jarLink = getJarLink();
-      const costPerSmallUnit = getCostUnit() === 'bulk' ? totalCost / 1000 : totalCost;
-      const jarOverridesPrice = jarLink.active && getCostUnit() === 'unit';
+      const costIsPerBulk = isCostPerBulkUnit(totalCost, jarLink);
+      const costPerSmallUnit = costIsPerBulk ? totalCost / 1000 : totalCost;
+      const jarOverridesPrice = jarLink.active && !costIsPerBulk;
       if (jarOverridesPrice) {
         finalPrice = jarLink.unitPrice;
         m = finalPrice > 0 ? ((finalPrice - totalCost) / finalPrice) * 100 : 0;
@@ -1023,7 +1005,7 @@
       updateMainUI({ finalPrice, profit: finalPrice - totalCost, marginPct: m, totalCost, baseCost, extraCost, iepsAmt, ivaAmt, includeIva });
       updateScales(totalCost, finalPrice);
       renderVolumeConfig(totalCost, finalPrice);
-      updateJarLinkStatus(jarLink, costPerSmallUnit, jarOverridesPrice ? finalPrice : jarLink.unitPrice);
+      updateJarLinkStatus(jarLink, costPerSmallUnit, jarOverridesPrice ? finalPrice : jarLink.unitPrice, costIsPerBulk);
 
       const asstBasePriceInput = document.getElementById('asstBasePrice');
       if(asstBasePriceInput && finalPrice > 0) asstBasePriceInput.value = finalPrice.toFixed(2);
