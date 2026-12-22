@@ -2066,6 +2066,128 @@
       }
     }
 
+    // ---- "PRO" en el nombre = promedio simple de los porcentajes de la matriz ----
+    const PRO_NAME_PATTERN = /\b(PROM?)(\s*)(\d+(?:[.,]\d+)?)(\s*%?)/i;
+
+    function marginAverage(cat) {
+      const rules = appState.margins[cat] || [];
+      if (!rules.length) return null;
+      return rules.reduce((sum, rule) => sum + (Number(rule.m) || 0), 0) / rules.length;
+    }
+
+    function formatProNumber(value, originalText) {
+      const hadDecimals = /[.,]/.test(originalText);
+      const rounded = Math.round(value * 100) / 100;
+      if (!hadDecimals && Number.isInteger(rounded)) return String(rounded);
+      return rounded.toFixed(2);
+    }
+
+    function getProNameChanges() {
+      return appState.categories.map(cat => {
+        const match = cat.match(PRO_NAME_PATTERN);
+        const avg = marginAverage(cat);
+        if (!match || avg === null) return null;
+        const current = parseFloat(match[3].replace(',', '.'));
+        // Tolerancia de 1 centésimo para no marcar diferencias solo de redondeo.
+        if (Math.abs(current - avg) <= 0.011) return null;
+        const nextNumber = formatProNumber(avg, match[3]);
+        const next = cat.replace(PRO_NAME_PATTERN, `${match[1]}${match[2]}${nextNumber}${match[4] || '%'}`);
+        return next === cat ? null : { cat, next, current, avg };
+      }).filter(Boolean);
+    }
+
+    function toggleProNamesPanel() {
+      const panel = document.getElementById('categoryProPanel');
+      if (!panel) return;
+      if (!panel.classList.contains('hidden')) {
+        panel.classList.add('hidden');
+        return;
+      }
+      panel.classList.remove('hidden');
+      renderProNamesPanel();
+    }
+
+    function renderProNamesPanel() {
+      const panel = document.getElementById('categoryProPanel');
+      if (!panel) return;
+      const changes = getProNameChanges();
+      if (!changes.length) {
+        panel.innerHTML = `
+          <div class="rounded-2xl border border-green-200 bg-green-50 p-4 flex items-center justify-between gap-3">
+            <p class="text-sm font-bold text-green-800">✔ Todos los nombres con "PRO" coinciden con el promedio de su matriz.</p>
+            <button type="button" onclick="toggleProNamesPanel()" class="px-4 py-2 rounded-xl text-xs font-black uppercase bg-white border border-green-200 text-green-800 hover:bg-green-100">Cerrar</button>
+          </div>`;
+        return;
+      }
+      panel.innerHTML = `
+        <div class="rounded-2xl border border-sky-200 bg-sky-50/60 p-4 space-y-3">
+          <p class="text-sm font-black uppercase tracking-wide text-sky-900">${changes.length} nombre(s) con el % desactualizado</p>
+          <p class="text-xs text-gray-600">El número después de "PRO" debe ser el promedio de los porcentajes de su matriz. Desmarca las que no quieras cambiar y da clic en <b>Actualizar nombres</b>. La imagen, la descripción y la carpeta se conservan.</p>
+          <div class="max-h-96 overflow-y-auto rounded-xl border border-gray-200 bg-white divide-y divide-gray-100">
+            ${changes.map(change => `
+              <label class="flex items-start gap-3 px-3 py-2 cursor-pointer hover:bg-gray-50">
+                <input type="checkbox" checked value="${escapeHtmlAttr(change.cat)}" class="pro-name-check mt-1 w-4 h-4 accent-gray-800">
+                <span class="min-w-0 text-xs">
+                  <span class="block text-gray-400 line-through break-words">${escapeHtml(change.cat)}</span>
+                  <span class="block font-bold text-gray-800 break-words">${escapeHtml(change.next)}</span>
+                  <span class="block text-[10px] font-black uppercase tracking-widest text-sky-700">${change.current}% → ${(Math.round(change.avg * 100) / 100).toFixed(2)}%</span>
+                </span>
+              </label>`).join('')}
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="applyProNameChanges()" class="px-5 py-3 rounded-xl text-xs font-black uppercase bg-gray-800 text-white hover:bg-black shadow">Actualizar nombres</button>
+            <button type="button" onclick="toggleProNamesPanel()" class="px-5 py-3 rounded-xl text-xs font-black uppercase bg-white border border-gray-200 text-gray-600 hover:bg-gray-100">Cancelar</button>
+          </div>
+        </div>`;
+    }
+
+    function renameCategoryKeepingData(old, next) {
+      const index = appState.categories.indexOf(old);
+      if (index < 0 || !next || old === next) return false;
+      if (appState.categories.some((category, i) => i !== index && categoryNameKey(category) === categoryNameKey(next))) return false;
+      appState.categoryIds[next] = getCategoryId(appState, old);
+      delete appState.categoryIds[old];
+      appState.categories[index] = next;
+      appState.margins[next] = appState.margins[old];
+      delete appState.margins[old];
+      if (appState.categoryMetadata && appState.categoryMetadata[old]) {
+        appState.categoryMetadata[next] = appState.categoryMetadata[old];
+        delete appState.categoryMetadata[old];
+      }
+      if (expandedCategoryCard === old) expandedCategoryCard = next;
+      if (expandedMarginCard === old) expandedMarginCard = next;
+      return true;
+    }
+
+    function applyProNameChanges() {
+      const selected = new Set([...document.querySelectorAll('#categoryProPanel .pro-name-check:checked')].map(input => input.value));
+      const changes = getProNameChanges().filter(change => selected.has(change.cat));
+      if (!changes.length) {
+        alert('Marca al menos un nombre para actualizar.');
+        return;
+      }
+      const select = document.getElementById('calcCategory');
+      const selectedCategory = select ? select.value : '';
+      let renamed = 0;
+      const skipped = [];
+      changes.forEach(change => {
+        if (renameCategoryKeepingData(change.cat, change.next)) {
+          renamed += 1;
+          if (selectedCategory === change.cat && select) select.dataset.renamedTo = change.next;
+        } else {
+          skipped.push(change.cat);
+        }
+      });
+      sortCategoriesAlphabetically();
+      if (select?.dataset.renamedTo) {
+        setCurrentCategory(select.dataset.renamedTo);
+        delete select.dataset.renamedTo;
+      }
+      document.getElementById('categoryProPanel')?.classList.add('hidden');
+      showToast(`${renamed} nombre(s) actualizados`);
+      if (skipped.length) alert(`No se cambiaron porque ya existe otra categoría con el nombre nuevo:\n\n${skipped.join('\n')}`);
+    }
+
     function removeCategory(index) {
       if (confirm("¿Borrar?")) {
         if (appState.categories.length <= 1) {

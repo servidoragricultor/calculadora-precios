@@ -488,12 +488,14 @@
           <div class="flex flex-wrap gap-3 mb-6">
             <button onclick="addNewCategory()" class="bg-gray-800 text-white px-6 py-3 rounded-xl text-xs font-black uppercase hover:bg-black transition shadow-lg">+ Agregar Categoría</button>
             <button onclick="toggleFolderAssignPanel()" class="bg-amber-500 text-white px-6 py-3 rounded-xl text-xs font-black uppercase hover:bg-amber-600 transition shadow-lg flex items-center gap-2"><i data-lucide="folder-plus" class="w-4 h-4"></i> Nueva carpeta</button>
+            <button onclick="toggleProNamesPanel()" class="bg-sky-50 text-sky-800 border border-sky-200 px-6 py-3 rounded-xl text-xs font-black uppercase hover:bg-sky-100 transition shadow-sm flex items-center gap-2"><i data-lucide="percent" class="w-4 h-4"></i> Actualizar % en nombres</button>
             <button onclick="sortCategoriesAlphabetically()" class="bg-gray-100 text-gray-700 border border-gray-200 px-6 py-3 rounded-xl text-xs font-black uppercase hover:bg-gray-200 transition shadow-sm">Ordenar A-Z</button>
             <button onclick="toggleCategoryAudit()" class="bg-emerald-50 text-emerald-800 border border-emerald-200 px-6 py-3 rounded-xl text-xs font-black uppercase hover:bg-emerald-100 transition shadow-sm">Ver registro y duplicadas</button>
           </div>
           <p class="-mt-3 mb-6 text-xs text-gray-500 flex items-start gap-2"><i data-lucide="info" class="w-4 h-4 shrink-0 text-amber-500"></i><span>Usa <b>Nueva carpeta</b> para agrupar categorías (ej. Fertilizantes, Semillas). Para cambiar una carpeta, ábrela y usa <b>Agregar o sacar categorías</b>.</span></p>
           <div id="categoryAuditPanel" class="hidden mb-6"></div>
           <div id="categoryFolderPanel" class="hidden mb-6"></div>
+          <div id="categoryProPanel" class="hidden mb-6"></div>
           <div id="categoryManager" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
         </div>
       </div>
@@ -665,6 +667,6 @@
     </div>
   </div>
 
-  <script src="assets/js/app.js?v=43"></script>
+  <script src="assets/js/app.js?v=44"></script>
 </body>
 </html>
