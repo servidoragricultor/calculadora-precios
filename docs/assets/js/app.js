@@ -2067,7 +2067,9 @@
     }
 
     // ---- "PRO" en el nombre = promedio simple de los porcentajes de la matriz ----
-    const PRO_NAME_PATTERN = /\b(PROM?)(\s*)(\d+(?:[.,]\d+)?)(\s*%?)/i;
+    // Formato viejo: "PRO 41%", "(PRO41%)", "(PROM 36.20%)". Formato nuevo: "(41%)".
+    const PRO_NAME_PATTERN = /\(?\s*\bPROM?\s*(\d+(?:[.,]\d+)?)\s*%?\s*\)?/i;
+    const PERCENT_NAME_PATTERN = /\(\s*(\d+(?:[.,]\d+)?)\s*%\s*\)/;
 
     function marginAverage(cat) {
       const rules = appState.margins[cat] || [];
@@ -2084,14 +2086,20 @@
 
     function getProNameChanges() {
       return appState.categories.map(cat => {
-        const match = cat.match(PRO_NAME_PATTERN);
         const avg = marginAverage(cat);
-        if (!match || avg === null) return null;
-        const current = parseFloat(match[3].replace(',', '.'));
+        if (avg === null) return null;
+        const legacy = cat.match(PRO_NAME_PATTERN);
+        const match = legacy || cat.match(PERCENT_NAME_PATTERN);
+        if (!match) return null;
+        const current = parseFloat(match[1].replace(',', '.'));
         // Tolerancia de 1 centésimo para no marcar diferencias solo de redondeo.
-        if (Math.abs(current - avg) <= 0.011) return null;
-        const nextNumber = formatProNumber(avg, match[3]);
-        const next = cat.replace(PRO_NAME_PATTERN, `${match[1]}${match[2]}${nextNumber}${match[4] || '%'}`);
+        const numberIsRight = Math.abs(current - avg) <= 0.011;
+        if (!legacy && numberIsRight) return null;
+        const nextNumber = numberIsRight ? match[1].replace(',', '.') : formatProNumber(avg, match[1]);
+        // Quita la palabra PRO y deja solo "(número%)".
+        const before = cat.slice(0, match.index).trimEnd();
+        const after = cat.slice(match.index + match[0].length).trimStart();
+        const next = [before, `(${nextNumber}%)`, after].filter(Boolean).join(' ');
         return next === cat ? null : { cat, next, current, avg };
       }).filter(Boolean);
     }
@@ -2114,15 +2122,15 @@
       if (!changes.length) {
         panel.innerHTML = `
           <div class="rounded-2xl border border-green-200 bg-green-50 p-4 flex items-center justify-between gap-3">
-            <p class="text-sm font-bold text-green-800">✔ Todos los nombres con "PRO" coinciden con el promedio de su matriz.</p>
+            <p class="text-sm font-bold text-green-800">✔ Todos los porcentajes de los nombres coinciden con el promedio de su matriz.</p>
             <button type="button" onclick="toggleProNamesPanel()" class="px-4 py-2 rounded-xl text-xs font-black uppercase bg-white border border-green-200 text-green-800 hover:bg-green-100">Cerrar</button>
           </div>`;
         return;
       }
       panel.innerHTML = `
         <div class="rounded-2xl border border-sky-200 bg-sky-50/60 p-4 space-y-3">
-          <p class="text-sm font-black uppercase tracking-wide text-sky-900">${changes.length} nombre(s) con el % desactualizado</p>
-          <p class="text-xs text-gray-600">El número después de "PRO" debe ser el promedio de los porcentajes de su matriz. Desmarca las que no quieras cambiar y da clic en <b>Actualizar nombres</b>. La imagen, la descripción y la carpeta se conservan.</p>
+          <p class="text-sm font-black uppercase tracking-wide text-sky-900">${changes.length} nombre(s) por actualizar</p>
+          <p class="text-xs text-gray-600">El porcentaje entre paréntesis, por ejemplo "(41%)", debe ser el promedio de los porcentajes de su matriz. La palabra "PRO" se quita. Desmarca las que no quieras cambiar y da clic en <b>Actualizar nombres</b>. La imagen, la descripción y la carpeta se conservan.</p>
           <div class="max-h-96 overflow-y-auto rounded-xl border border-gray-200 bg-white divide-y divide-gray-100">
             ${changes.map(change => `
               <label class="flex items-start gap-3 px-3 py-2 cursor-pointer hover:bg-gray-50">
@@ -2130,7 +2138,7 @@
                 <span class="min-w-0 text-xs">
                   <span class="block text-gray-400 line-through break-words">${escapeHtml(change.cat)}</span>
                   <span class="block font-bold text-gray-800 break-words">${escapeHtml(change.next)}</span>
-                  <span class="block text-[10px] font-black uppercase tracking-widest text-sky-700">${change.current}% → ${(Math.round(change.avg * 100) / 100).toFixed(2)}%</span>
+                  <span class="block text-[10px] font-black uppercase tracking-widest text-sky-700">${Math.abs(change.current - change.avg) <= 0.011 ? 'Solo se quita "PRO"' : `${change.current}% → ${(Math.round(change.avg * 100) / 100).toFixed(2)}%`}</span>
                 </span>
               </label>`).join('')}
           </div>
