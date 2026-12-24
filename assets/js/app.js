@@ -570,49 +570,49 @@
       return { enabled, active, qty, price, cost, unitPrice };
     }
 
-    // Bulto blindado: descuentos de granel por kilo para fertilizantes a granel.
-    let bulkShieldEmptyTiers = new Set();
+    // Promo medio bulto sin saltos: escalas de granel por kilo (categorías KG).
+    let lastScaleModeCategory = null;
 
-    function isBulkShieldCategory(cat) {
+    function isKgCategory(cat) {
+      // "KG" al inicio (KG Fertilizante a Granel) o KG + granel. Así "CRISATRYN ... 1 KG" sigue en LEDA.
       const name = normalizeText(cat);
-      return name.includes('fertilizante') && name.includes('granel');
+      return /^kg\b/.test(name) || (/\bkg\b/.test(name) && name.includes('granel'));
     }
 
-    function computeBulkShield(C, P1, B, PB) {
-      const CB = C * B;
-      const up = (x) => Math.ceil(x - 1e-9);
+    function getScaleMode() {
+      const select = document.getElementById('scaleMode');
+      const cat = document.getElementById('calcCategory')?.value || '';
+      // Al cambiar de categoría se elige solo: "Promo medio bulto" si el nombre tiene KG.
+      if (select && cat !== lastScaleModeCategory) {
+        lastScaleModeCategory = cat;
+        select.value = isKgCategory(cat) ? 'kg' : 'leda';
+      }
+      return select?.value === 'kg' ? 'kg' : 'leda';
+    }
+
+    function handleScaleModeChange() {
+      runCalculations();
+    }
+
+    function promoMedioBulto(P1, B, PB) {
       const cent = (x) => Math.ceil(x * 100 - 1e-9) / 100;
-      const Q2 = up(CB / P1);
-      const P2 = cent(Math.max(CB / Q2, P1 * (Q2 - 1) / Q2));
-      const Q3 = up(Q2 * 1.15);
-      const P3 = cent(Math.max(CB / Q3, P2 * (Q3 - 1) / Q3));
-      const Q4 = up(Q2 * 1.30);
-      const P4 = cent(Math.max(CB / Q4, P3 * (Q4 - 1) / Q4));
-      let prevQty = 1;
-      const tiers = [[P2, Q2], [P3, Q3], [P4, Q4]].map(([price, qty]) => {
-        const valid = price < P1 && price * qty < PB && qty > prevQty;
-        if (valid) prevQty = qty;
-        return { price, qty, valid };
-      });
-      const lastValid = tiers.filter(tier => tier.valid).pop();
-      const lastPrice = lastValid ? lastValid.price : P1;
-      return { CB, tiers, offerBulkFrom: up(PB / lastPrice) };
+      const Q2 = Math.floor(B / 2), Q3 = Q2 + 3, Q4 = Q2 + 6;
+      const P2 = cent(P1 * (Q2 - 1) / Q2);
+      const P3 = cent(P2 * (Q3 - 1) / Q3);
+      const P4 = cent(P3 * (Q4 - 1) / Q4);
+      return {
+        escalas: [[P2, Q2], [P3, Q3], [P4, Q4]],
+        ofrecerBultoDesde: Math.ceil(PB / P4 - 1e-9)
+      };
     }
 
-    function applyBulkShieldCurve(unitPrice, unitCost, bagKg, bagPrice) {
+    function applyPromoMedioBultoCurve(unitPrice, bagKg, bagPrice) {
+      if (Math.floor(bagKg / 2) < 2) {
+        setPresentationCurveStatus('Promo medio bulto: el bulto debe tener al menos 4 kg.', 'error');
+        return;
+      }
       const P1 = Math.round(unitPrice * 100) / 100;
-      if (unitPrice <= unitCost) {
-        bulkShieldEmptyTiers = new Set();
-        setPresentationCurveStatus('Bulto blindado: el Precio 1 debe ser mayor que el costo del kilo.', 'error');
-        return;
-      }
-      if (bagPrice <= unitCost * bagKg) {
-        bulkShieldEmptyTiers = new Set();
-        setPresentationCurveStatus('Bulto blindado: el precio del bulto debe ser mayor que su costo.', 'error');
-        return;
-      }
-      const result = computeBulkShield(unitCost, P1, bagKg, bagPrice);
-      const empty = new Set();
+      const result = promoMedioBulto(P1, bagKg, bagPrice);
       let changed = false;
       const setTier = (index, qty, discount) => {
         const tier = appState.volumeConfig[index];
@@ -622,18 +622,15 @@
         tier.discount = discount;
       };
       setTier(0, 1, 0);
-      result.tiers.forEach((tier, i) => {
-        const discount = Math.max(0, parseFloat(((1 - tier.price / unitPrice) * 100).toFixed(12)));
-        setTier(i + 1, tier.qty, discount);
-        if (!tier.valid) empty.add(i + 1);
+      result.escalas.forEach(([price, qty], i) => {
+        setTier(i + 1, qty, Math.max(0, parseFloat(((1 - price / unitPrice) * 100).toFixed(12))));
       });
-      bulkShieldEmptyTiers = empty;
       if (changed) saveLocal();
       automaticBulkCurveApplying = true;
       try { runCalculations(); }
       finally { automaticBulkCurveApplying = false; }
-      const emptyNote = empty.size ? ` Precio ${[...empty].map(i => i + 1).join(', ')} vacío: mejor el bulto.` : '';
-      setPresentationCurveStatus(`Bulto blindado (${bagKg} kg): costo del bulto ${fmt$(result.CB)}. P2 desde ${result.tiers[0].qty} kg, P3 desde ${result.tiers[1].qty} kg, P4 desde ${result.tiers[2].qty} kg.${emptyNote} Ofrece el bulto desde ${result.offerBulkFrom} kg.`, 'success');
+      const [[, q2], [, q3], [, q4]] = result.escalas;
+      setPresentationCurveStatus(`Promo medio bulto (${bagKg} kg): P2 desde ${q2} kg, P3 desde ${q3} kg, P4 desde ${q4} kg. Ofrece el bulto desde ${result.ofrecerBultoDesde} kg.`, 'success');
     }
 
     function handleJarLinkInput() {
@@ -709,20 +706,19 @@
       const unitCost = Number(appState.currentTotalCost) || 0;
       const fullQty = parseFloat(document.getElementById('asstFullQty')?.value) || 0;
       const fullPrice = parseFloat(document.getElementById('asstFullPrice')?.value) || 0;
-      const shieldCategory = isBulkShieldCategory(document.getElementById('calcCategory')?.value || '');
-      if (!shieldCategory || unitPrice <= 0 || fullQty <= 0 || fullPrice <= 0) bulkShieldEmptyTiers = new Set();
+      const promoKg = getScaleMode() === 'kg';
       if (unitPrice <= 0) {
         setPresentationCurveStatus('Ingresa un costo base válido para obtener el Precio 1 y calcular las escalas.');
         return;
       }
       if (fullQty <= 0 || fullPrice <= 0) {
-        setPresentationCurveStatus(shieldCategory
-          ? 'Bulto blindado: pon los kilos del bulto (20, 25 o 50) y su precio de venta.'
+        setPresentationCurveStatus(promoKg
+          ? 'Promo medio bulto: pon los kilos del bulto (20, 25 o 50) y su precio de venta.'
           : 'Completa la cantidad y el precio de venta del envase completo.');
         return;
       }
-      if (shieldCategory) {
-        applyBulkShieldCurve(unitPrice, unitCost, fullQty, fullPrice);
+      if (promoKg) {
+        applyPromoMedioBultoCurve(unitPrice, fullQty, fullPrice);
         return;
       }
       if (unitPrice <= unitCost) {
@@ -1170,16 +1166,8 @@
     function updateScales(cost, basePVP) {
       const container = document.getElementById('scaleTableBody');
       container.innerHTML = '';
-      appState.volumeConfig.forEach((tier, index) => {
-        if (bulkShieldEmptyTiers.has(index)) {
-          container.innerHTML += `
-          <tr class="border-b border-gray-50 last:border-0 text-center align-middle">
-            <td class="py-4 px-2 text-xs text-gray-700 font-black uppercase tracking-wider">${escapeHtml(tier.label)}</td>
-            <td class="py-4 px-2 text-gray-300 font-bold">—</td>
-            <td colspan="4" class="py-4 px-2 text-xs font-black text-gray-400">Vacío: mejor el bulto</td>
-          </tr>`;
-          return;
-        }
+      const unitLabel = getScaleMode() === 'kg' ? 'kg' : 'pz';
+      appState.volumeConfig.forEach(tier => {
         let p = basePVP * (1 - tier.discount / 100);
         let margin = p > 0 ? (((p - cost) / p) * 100).toFixed(1) : 0;
         let totalPrice = p * tier.qty;
@@ -1189,7 +1177,7 @@
         container.innerHTML += `
           <tr class="border-b border-gray-50 last:border-0 hover:bg-gray-50 transition-colors text-center align-middle">
             <td class="py-4 px-2 text-xs text-gray-700 font-black uppercase tracking-wider">${safeLabel}</td>
-            <td class="py-4 px-2 text-gray-500 font-bold">≥ ${tier.qty} pz</td>
+            <td class="py-4 px-2 text-gray-500 font-bold">≥ ${tier.qty} ${unitLabel}</td>
             <td class="py-4 px-2 font-black text-gray-800 text-base">${fmt$(p)}</td>
             <td class="py-4 px-2 font-black text-orange-600">${fmt$(totalPrice)}</td>
             <td class="py-4 px-2 font-black text-gray-700">${fmt$(totalProfit)}</td>

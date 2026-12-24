@@ -98,6 +98,14 @@
               <h2 class="text-sm font-black uppercase tracking-wide text-gray-800">Presentaciones y escalas automáticas</h2>
               <p class="mt-1 text-xs text-gray-500">Ingresa la cantidad y el precio de venta del envase completo. Precio 1 se calcula con el costo base y el margen de la categoría; los precios y cantidades de P2, P3 y P4 se calculan automáticamente para conservar la utilidad del envase cerrado.</p>
             </div>
+            <div class="mb-4 flex flex-wrap items-center gap-3">
+              <label for="scaleMode" class="text-[10px] font-black uppercase tracking-widest text-gray-500">Tipo de escalas</label>
+              <select id="scaleMode" onchange="handleScaleModeChange()" class="input-field w-auto text-sm font-bold text-gray-700">
+                <option value="leda">LEDA (ml/frasco)</option>
+                <option value="kg">Promo medio bulto (kg)</option>
+              </select>
+              <span class="text-[11px] text-gray-500">Se elige solo: categorías con "KG" usan Promo medio bulto.</span>
+            </div>
             <div class="grid md:grid-cols-2 gap-5">
               <div class="rounded-xl border border-gray-100 bg-white p-4">
                 <h3 class="mb-3 text-xs font-black uppercase text-gray-700">Envase completo</h3>
@@ -667,6 +675,6 @@
     </div>
   </div>
 
-  <script src="assets/js/app.js?v=46"></script>
+  <script src="assets/js/app.js?v=47"></script>
 </body>
 </html>
