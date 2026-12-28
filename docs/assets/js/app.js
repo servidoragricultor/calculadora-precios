@@ -594,9 +594,15 @@
       runCalculations();
     }
 
+    // Escalones por tamaño de bulto. 25 kg: medio bulto, +3, +6. 50 kg: 15, 20 y 25 (medio bulto).
+    const PROMO_BULK_STEPS = {
+      25: [12, 15, 18],
+      50: [15, 20, 25]
+    };
+
     function promoMedioBulto(P1, B, PB) {
       const cent = (x) => Math.ceil(x * 100 - 1e-9) / 100;
-      const Q2 = Math.floor(B / 2), Q3 = Q2 + 3, Q4 = Q2 + 6;
+      const [Q2, Q3, Q4] = PROMO_BULK_STEPS[B];
       const P2 = cent(P1 * (Q2 - 1) / Q2);
       const P3 = cent(P2 * (Q3 - 1) / Q3);
       const P4 = cent(P3 * (Q4 - 1) / Q4);
@@ -606,13 +612,8 @@
       };
     }
 
-    function applyPromoMedioBultoCurve(unitPrice, bagKg, bagPrice) {
-      if (Math.floor(bagKg / 2) < 2) {
-        setPresentationCurveStatus('Promo medio bulto: el bulto debe tener al menos 4 kg.', 'error');
-        return;
-      }
+    function applyPromoMedioBultoCurve(unitPrice, unitCost, bagKg, bagPrice) {
       const P1 = Math.round(unitPrice * 100) / 100;
-      const result = promoMedioBulto(P1, bagKg, bagPrice);
       let changed = false;
       const setTier = (index, qty, discount) => {
         const tier = appState.volumeConfig[index];
@@ -621,16 +622,46 @@
         tier.qty = qty;
         tier.discount = discount;
       };
+      const commit = (message, state) => {
+        if (changed) saveLocal();
+        automaticBulkCurveApplying = true;
+        try { runCalculations(); }
+        finally { automaticBulkCurveApplying = false; }
+        setPresentationCurveStatus(message, state);
+      };
+      const noDiscount = (message) => {
+        setTier(0, 1, 0);
+        [1, 2, 3].forEach(i => {
+          const tier = appState.volumeConfig[i];
+          if (tier) setTier(i, tier.qty, 0);
+        });
+        commit(message, 'error');
+      };
+
+      if (!PROMO_BULK_STEPS[bagKg]) {
+        noDiscount('Este tamaño de bulto se revisará después (solo 25 o 50 kg tienen promo). Sin descuento.');
+        return;
+      }
+      const result = promoMedioBulto(P1, bagKg, bagPrice);
+      const [, [, q3], [p4, q4]] = result.escalas;
+      const q2 = result.escalas[0][1];
+
+      if (bagKg === 50) {
+        // Candado: el medio bulto con P4 debe dejar al menos lo que deja el bulto completo.
+        const halfBagProfit = q4 * (p4 - unitCost);
+        const bagProfit = bagPrice - unitCost * bagKg;
+        if (halfBagProfit < bagProfit) {
+          noDiscount('Sin descuento: el kilo ya está casi a precio de bulto.');
+          return;
+        }
+      }
+
       setTier(0, 1, 0);
       result.escalas.forEach(([price, qty], i) => {
         setTier(i + 1, qty, Math.max(0, parseFloat(((1 - price / unitPrice) * 100).toFixed(12))));
       });
-      if (changed) saveLocal();
-      automaticBulkCurveApplying = true;
-      try { runCalculations(); }
-      finally { automaticBulkCurveApplying = false; }
-      const [[, q2], [, q3], [, q4]] = result.escalas;
-      setPresentationCurveStatus(`Promo medio bulto (${bagKg} kg): P2 desde ${q2} kg, P3 desde ${q3} kg, P4 desde ${q4} kg. Ofrece el bulto desde ${result.ofrecerBultoDesde} kg.`, 'success');
+      const title = bagKg === 50 ? 'Promo bulto 50 kg' : `Promo medio bulto (${bagKg} kg)`;
+      commit(`${title}: P2 desde ${q2} kg, P3 desde ${q3} kg, P4 desde ${q4} kg. Ofrece el bulto desde ${result.ofrecerBultoDesde} kg.`, 'success');
     }
 
     function handleJarLinkInput() {
@@ -718,7 +749,7 @@
         return;
       }
       if (promoKg) {
-        applyPromoMedioBultoCurve(unitPrice, fullQty, fullPrice);
+        applyPromoMedioBultoCurve(unitPrice, unitCost, fullQty, fullPrice);
         return;
       }
       if (unitPrice <= unitCost) {
